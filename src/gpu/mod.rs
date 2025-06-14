@@ -1,5 +1,3 @@
-use iced_wgpu::core as iced_core;
-use iced_winit::runtime as iced_runtime;
 use std::borrow::Cow;
 use std::cmp::min;
 use thiserror::Error;
@@ -22,10 +20,6 @@ pub struct GpuContext<'w> {
 
     config: wgpu::SurfaceConfiguration,
     surface: wgpu::Surface<'w>,
-
-    pub ui_renderer: iced_wgpu::Renderer,
-    pub ui_debug: iced_runtime::Debug,
-    viewport: iced_wgpu::graphics::Viewport,
 
     compute_bind_group_layout: wgpu::BindGroupLayout,
     compute_pipeline: wgpu::ComputePipeline,
@@ -129,11 +123,6 @@ impl<'w> GpuContext<'w> {
         color: ColorParams,
     ) -> Result<Self, ContextCreationError> {
         let scaled_dimensions = dimensions.scale_to(scale);
-
-        let viewport = iced_wgpu::graphics::Viewport::with_physical_size(
-            iced_core::Size::new(dimensions.width, dimensions.height),
-            scale,
-        );
 
         let state = State {
             depth: 0,
@@ -303,26 +292,11 @@ impl<'w> GpuContext<'w> {
         config.present_mode = wgpu::PresentMode::AutoNoVsync;
         surface.configure(&device, &config);
 
-        let ui_renderer = iced_wgpu::Renderer::new(
-            iced_wgpu::Backend::new(
-                &device,
-                &queue,
-                iced_wgpu::Settings::default(),
-                swapchain_format,
-            ),
-            iced::Font::default(),
-            iced::Pixels(16.0),
-        );
-        let ui_debug = iced_runtime::Debug::new();
-
         Ok(Self {
             device,
             queue,
             config,
             surface,
-            ui_renderer,
-            ui_debug,
-            viewport,
             compute_bind_group_layout,
             compute_pipeline,
             compute_bindings,
@@ -335,23 +309,12 @@ impl<'w> GpuContext<'w> {
         })
     }
 
-    pub fn rescale_ui(&mut self, window_scale: f64) {
-        self.viewport = iced_wgpu::graphics::Viewport::with_physical_size(
-            self.viewport.physical_size(),
-            window_scale,
-        );
-    }
-
     pub fn resize_and_update_params(
         &mut self,
         dimensions: Dimensions,
         scale: f64,
         coords: Coordinates,
     ) {
-        self.viewport = iced_wgpu::graphics::Viewport::with_physical_size(
-            iced_core::Size::new(dimensions.width, dimensions.height),
-            self.viewport.scale_factor(),
-        );
         self.params.update = Some(ParamsUpdate::Resize {
             dimensions,
             scale,
@@ -445,21 +408,6 @@ impl<'w> GpuContext<'w> {
         }
         command_encoder.pop_debug_group();
 
-        // Render iced UI on top
-        self.ui_renderer.with_primitives(|backend, primitive| {
-            backend.present(
-                &self.device,
-                &self.queue,
-                &mut command_encoder,
-                None,
-                frame.texture.format(),
-                &view,
-                primitive,
-                &self.viewport,
-                &self.ui_debug.overlay(),
-            );
-        });
-
         // submit will accept anything that implements IntoIter
         self.queue.submit(Some(command_encoder.finish()));
         frame.present();
@@ -492,14 +440,6 @@ impl<'w> GpuContext<'w> {
             }
             wgpu::MaintainResult::Ok => wgpu::MaintainResult::Ok,
         }
-    }
-
-    pub fn viewport(&self) -> &iced_wgpu::graphics::Viewport {
-        &self.viewport
-    }
-
-    pub fn current_depth(&self) -> u32 {
-        self.state.depth
     }
 
     fn start_calibration_frame(&mut self) {

@@ -1,7 +1,5 @@
 #![feature(bigint_helper_methods)]
 
-use iced_winit::core as iced_core;
-use iced_winit::runtime as iced_runtime;
 use std::collections::HashSet;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -16,7 +14,6 @@ mod defaults;
 mod float;
 mod fps_balancer;
 mod gpu;
-mod overlay;
 mod primitives;
 mod timer;
 mod view_state;
@@ -32,6 +29,7 @@ struct InputState {
     grab: HashSet<DeviceId>,
 }
 
+#[allow(unused, reason = "waiting for a GUI implementation")]
 #[derive(Debug)]
 enum UserEvent {
     RenderNeedsPolling,
@@ -130,22 +128,6 @@ pub async fn run() {
         }
     };
 
-    let overlay = overlay::Overlay::new(
-        event_loop_proxy.clone(),
-        window.scale_factor(),
-        defaults::MAX_DEPTH,
-        default_colors,
-    );
-    let mut clipboard = iced_winit::Clipboard::unconnected();
-    let mut ui_state = iced_runtime::program::State::new(
-        overlay,
-        gpu_context.viewport().logical_size(),
-        &mut gpu_context.ui_renderer,
-        &mut gpu_context.ui_debug,
-    );
-
-    let mut theme = iced::Theme::Light;
-
     event_loop
         .run(|event, elwt| {
             match event {
@@ -176,10 +158,7 @@ pub async fn run() {
 
                             window.request_redraw();
                         }
-                        WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                            gpu_context.rescale_ui(*scale_factor);
-                            window.request_redraw();
-                        }
+                        WindowEvent::ScaleFactorChanged { .. } => {}
                         WindowEvent::TouchpadMagnify { delta, .. } => {
                             view_state.zoom_with_anchor(*delta as f32, input_state.pointer);
                             gpu_context.update_params(view_state.coords().clone());
@@ -207,9 +186,7 @@ pub async fn run() {
                             state: ElementState::Pressed,
                             button: MouseButton::Left,
                         } => {
-                            if !ui_state.program().is_pointer_captured() {
-                                input_state.grab.insert(*device_id);
-                            }
+                            input_state.grab.insert(*device_id);
                         }
                         WindowEvent::CursorMoved {
                             device_id: _,
@@ -247,16 +224,9 @@ pub async fn run() {
                         WindowEvent::Touch(_touch) => {
                             todo!("Handle touch")
                         }
-                        WindowEvent::ThemeChanged(os_theme) => match os_theme {
-                            winit::window::Theme::Light => theme = iced::theme::Theme::Light,
-                            winit::window::Theme::Dark => theme = iced::theme::Theme::Dark,
-                        },
+                        WindowEvent::ThemeChanged(_os_theme) => {}
                         WindowEvent::RedrawRequested => match gpu_context.render() {
                             Ok(()) => {
-                                // Update the mouse cursor
-                                window.set_cursor_icon(iced_winit::conversion::mouse_interaction(
-                                    ui_state.mouse_interaction(),
-                                ));
                                 event_loop_proxy
                                     .send_event(UserEvent::RenderNeedsPolling)
                                     .expect("Event loop closed");
@@ -266,41 +236,6 @@ pub async fn run() {
                         },
                         _ => {}
                     };
-
-                    if let Some(iced_event) = iced_winit::conversion::window_event(
-                        iced_core::window::Id::MAIN,
-                        event,
-                        window.scale_factor(),
-                        input_state.modifiers,
-                    ) {
-                        ui_state.queue_event(iced_event);
-                    }
-
-                    // Update iced if any events are pending
-                    if !ui_state.is_queue_empty() {
-                        let _ = ui_state.update(
-                            gpu_context.viewport().logical_size(),
-                            input_state
-                                .pointer
-                                .map(|p| {
-                                    iced_winit::conversion::cursor_position(
-                                        winit::dpi::PhysicalPosition::new(p.x as f64, p.y as f64),
-                                        window.scale_factor(),
-                                    )
-                                })
-                                .map(iced_core::mouse::Cursor::Available)
-                                .unwrap_or(iced_core::mouse::Cursor::Unavailable),
-                            &mut gpu_context.ui_renderer,
-                            &theme,
-                            &iced_core::renderer::Style {
-                                text_color: theme.palette().text,
-                            },
-                            &mut clipboard,
-                            &mut gpu_context.ui_debug,
-                        );
-
-                        window.request_redraw();
-                    }
                 }
                 Event::UserEvent(event) => match event {
                     UserEvent::ViewScaleFactorChanged(scale_factor) => {
@@ -334,12 +269,7 @@ pub async fn run() {
                     }
 
                     UserEvent::RenderNeedsPolling => match gpu_context.poll() {
-                        wgpu::MaintainResult::SubmissionQueueEmpty => {
-                            ui_state.queue_message(overlay::Message::InfoUpdated(overlay::Info {
-                                depth: gpu_context.current_depth(),
-                            }));
-                            window.request_redraw()
-                        }
+                        wgpu::MaintainResult::SubmissionQueueEmpty => window.request_redraw(),
                         wgpu::MaintainResult::Ok => {
                             event_loop_proxy
                                 .send_event(UserEvent::RenderNeedsPolling)
