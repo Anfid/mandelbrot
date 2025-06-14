@@ -269,8 +269,10 @@ pub async fn run() {
                     }
 
                     UserEvent::RenderNeedsPolling => match gpu_context.poll() {
-                        wgpu::MaintainResult::SubmissionQueueEmpty => window.request_redraw(),
-                        wgpu::MaintainResult::Ok => {
+                        wgpu::PollStatus::QueueEmpty | wgpu::PollStatus::WaitSucceeded => {
+                            window.request_redraw()
+                        }
+                        wgpu::PollStatus::Poll => {
                             event_loop_proxy
                                 .send_event(UserEvent::RenderNeedsPolling)
                                 .expect("Event loop closed");

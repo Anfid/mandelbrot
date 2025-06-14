@@ -102,12 +102,14 @@ fn calibration_coords(size: usize, precision: usize) -> Coordinates {
 
 #[derive(Debug, Error)]
 pub enum ContextCreationError {
+    // #[error("WebGPU is not supported")]
+    // WebgpuUnsupported,
     #[error("Create surface error: {0}")]
     SurfaceCreation(#[from] wgpu::CreateSurfaceError),
     #[error("Surface not supported by this adapter")]
     SurfaceUnsupported,
     #[error("Request adapter error")]
-    AdapterRequest,
+    AdapterRequest(wgpu::RequestAdapterError),
     #[error("Request device error: {0}")]
     DeviceRequest(#[from] wgpu::RequestDeviceError),
 }
@@ -140,13 +142,16 @@ impl<'w> GpuContext<'w> {
         };
 
         // GPU handle
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            // Should opt-out of WebGL here as it doesn't support compute shaders, but
-            // wgpu::Instance::request_adapter panics on unsupported platforms otherwise
-            backends: wgpu::Backends::all(),
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::PRIMARY,
             flags: wgpu::InstanceFlags::default(),
-            dx12_shader_compiler: wgpu::Dx12Compiler::default(),
-            gles_minor_version: wgpu::Gles3MinorVersion::default(),
+            backend_options: wgpu::BackendOptions {
+                // TODO: use static DXC on Windows
+                dx12: wgpu::Dx12BackendOptions {
+                    shader_compiler: wgpu::Dx12Compiler::Fxc,
+                },
+                ..Default::default()
+            },
         });
 
         let surface = instance.create_surface(window)?;
@@ -158,7 +163,7 @@ impl<'w> GpuContext<'w> {
                 force_fallback_adapter: false,
             })
             .await
-            .ok_or(ContextCreationError::AdapterRequest)?;
+            .map_err(ContextCreationError::AdapterRequest)?;
 
         let mut device_limits = wgpu::Limits::default().using_resolution(adapter.limits());
 
@@ -167,14 +172,13 @@ impl<'w> GpuContext<'w> {
             adapter.limits().max_storage_buffer_binding_size;
 
         let (device, queue) = adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    required_features: wgpu::Features::empty(),
-                    required_limits: device_limits,
-                    label: None,
-                },
-                None, // Trace path
-            )
+            .request_device(&wgpu::DeviceDescriptor {
+                required_features: wgpu::Features::empty(),
+                required_limits: device_limits,
+                label: None,
+                memory_hints: wgpu::MemoryHints::Performance,
+                trace: wgpu::Trace::Off,
+            })
             .await?;
 
         let compute_shader_src = COMPUTE_SHADER_TEMPLATE.replace(
@@ -230,7 +234,12 @@ impl<'w> GpuContext<'w> {
             label: Some("Compute Pipeline"),
             layout: Some(&compute_pipeline_layout),
             module: &compute_shader,
-            entry_point: "main",
+            entry_point: None,
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &[],
+                zero_initialize_workgroup_memory: false,
+            },
+            cache: None,
         });
 
         let render_bind_group_layout =
@@ -264,13 +273,21 @@ impl<'w> GpuContext<'w> {
             layout: Some(&render_pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &render_shader,
-                entry_point: "vs_main",
+                entry_point: None,
                 buffers: &[],
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &[],
+                    zero_initialize_workgroup_memory: false,
+                },
             },
             fragment: Some(wgpu::FragmentState {
                 module: &render_shader,
-                entry_point: "fs_main",
+                entry_point: None,
                 targets: &[Some(swapchain_format.into())],
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &[],
+                    zero_initialize_workgroup_memory: false,
+                },
             }),
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleStrip,
@@ -284,6 +301,7 @@ impl<'w> GpuContext<'w> {
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
+            cache: None,
         });
 
         let mut config = surface
@@ -373,9 +391,9 @@ impl<'w> GpuContext<'w> {
             command_encoder.pop_debug_group();
 
             command_encoder.copy_buffer_to_texture(
-                wgpu::ImageCopyBuffer {
+                wgpu::TexelCopyBufferInfo {
                     buffer: &self.compute_bindings.result_buffer,
-                    layout: wgpu::ImageDataLayout {
+                    layout: wgpu::TexelCopyBufferLayout {
                         offset: 0,
                         bytes_per_row: Some(self.render_bindings.texture.size().width * 4),
                         rows_per_image: None,
@@ -415,30 +433,31 @@ impl<'w> GpuContext<'w> {
         Ok(())
     }
 
-    pub fn poll(&mut self) -> wgpu::MaintainResult {
-        match self.device.poll(wgpu::Maintain::Poll) {
-            wgpu::MaintainResult::SubmissionQueueEmpty => {
+    pub fn poll(&mut self) -> wgpu::PollStatus {
+        match self.device.poll(wgpu::PollType::Poll) {
+            Ok(wgpu::PollStatus::WaitSucceeded | wgpu::PollStatus::QueueEmpty) => {
                 self.state.fps_balancer.end_frame();
 
                 match self.state.task.take() {
                     Some(Task::Render(new_depth)) => {
                         self.state.depth = new_depth;
-                        if !self
+                        if self
                             .state
                             .fps_balancer
                             .is_calibrated(self.params.word_count)
                         {
-                            self.start_calibration_frame();
-                            wgpu::MaintainResult::Ok
+                            wgpu::PollStatus::QueueEmpty
                         } else {
-                            //self.params.depth_exp -= 0.001;
-                            wgpu::MaintainResult::SubmissionQueueEmpty
+                            self.start_calibration_frame();
+                            wgpu::PollStatus::Poll
                         }
                     }
-                    None | Some(Task::Calibration) => wgpu::MaintainResult::SubmissionQueueEmpty,
+                    None | Some(Task::Calibration) => wgpu::PollStatus::QueueEmpty,
                 }
             }
-            wgpu::MaintainResult::Ok => wgpu::MaintainResult::Ok,
+            Ok(wgpu::PollStatus::Poll) => wgpu::PollStatus::Poll,
+            // TODO: Reset logic perhaps?
+            Err(wgpu::PollError::Timeout) => panic!("GPU compute timed out"),
         }
     }
 
@@ -520,7 +539,12 @@ impl<'w> GpuContext<'w> {
                                     },
                                 )),
                                 module: &compute_shader,
-                                entry_point: "main",
+                                entry_point: None,
+                                compilation_options: wgpu::PipelineCompilationOptions {
+                                    constants: &[],
+                                    zero_initialize_workgroup_memory: false,
+                                },
+                                cache: None,
                             });
 
                     // Resize compute shader bindings
@@ -636,7 +660,12 @@ impl<'w> GpuContext<'w> {
                                     },
                                 )),
                                 module: &compute_shader,
-                                entry_point: "main",
+                                entry_point: None,
+                                compilation_options: wgpu::PipelineCompilationOptions {
+                                    constants: &[],
+                                    zero_initialize_workgroup_memory: false,
+                                },
+                                cache: None,
                             });
                 }
 

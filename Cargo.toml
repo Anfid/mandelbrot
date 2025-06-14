@@ -13,7 +13,7 @@ lazy_static = "1.4.0"
 log = "0.4.20"
 pollster = "0.3.0"
 thiserror = "1.0.57"
-wgpu = "0.19.3"
+wgpu = "^25.0.2"
 winit = "0.29.10"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -26,7 +26,7 @@ js-sys = "0.3.67"
 wasm-bindgen = "0.2.90"
 wasm-bindgen-futures = "0.4.40"
 web-sys = { version = "0.3.67", features = ["Document", "Window", "Element"] }
-wgpu = { version = "0.19.1", default-features = false, features = ["webgl"] }
+wgpu = { version = "^25.0.2", default-features = false, features = ["wgsl"] }
 
 
 [lib]
