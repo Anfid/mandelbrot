@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::cmp::min;
 use thiserror::Error;
-use winit::window::Window;
+use wgpu::SurfaceTarget;
 
 use crate::fps_balancer::FpsBalancer;
 use crate::primitives::{Coordinates, Dimensions, ScaledDimensions};
@@ -116,7 +116,7 @@ pub enum ContextCreationError {
 
 impl<'w> GpuContext<'w> {
     pub async fn new(
-        window: &'w Window,
+        surface_target: impl Into<SurfaceTarget<'w>>,
         dimensions: Dimensions,
         scale: f64,
         coords: &Coordinates,
@@ -152,9 +152,10 @@ impl<'w> GpuContext<'w> {
                 },
                 ..Default::default()
             },
+            memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
         });
 
-        let surface = instance.create_surface(window)?;
+        let surface = instance.create_surface(surface_target)?;
 
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -410,6 +411,7 @@ impl<'w> GpuContext<'w> {
                 label: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),

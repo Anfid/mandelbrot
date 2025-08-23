@@ -6,15 +6,15 @@ edition = "2021"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-bytemuck = { version = "1.14.3", features = ["derive"] }
+bytemuck = { version = "1.23.2", features = ["derive"] }
 cfg-if = "1.0.0"
 flume = "0.11.0"
 lazy_static = "1.4.0"
 log = "0.4.20"
-pollster = "0.3.0"
-thiserror = "1.0.57"
-wgpu = "^25.0.2"
-winit = "0.29.10"
+pollster = "0.4.0"
+thiserror = "2.0.16"
+wgpu = "^26.0.1"
+winit = "0.29.15"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 env_logger = "0.11.1"
@@ -26,7 +26,7 @@ js-sys = "0.3.67"
 wasm-bindgen = "0.2.90"
 wasm-bindgen-futures = "0.4.40"
 web-sys = { version = "0.3.67", features = ["Document", "Window", "Element"] }
-wgpu = { version = "^25.0.2", default-features = false, features = ["wgsl"] }
+wgpu = { version = "^26.0.1", default-features = false, features = ["wgsl"] }
 
 
 [lib]
