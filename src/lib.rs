@@ -40,7 +40,7 @@ enum UserEvent {
     ColorChanged(ColorParams),
 }
 
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen(start))]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub async fn run() {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -283,4 +283,59 @@ pub async fn run() {
             };
         })
         .unwrap();
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub struct Opaque {
+    view_state: ViewState,
+    ctx: GpuContext<'static>,
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+impl Opaque {
+    pub async fn render(&mut self) {
+        self.ctx.render().unwrap();
+        log::info!("got this: {:?}", self.view_state);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+pub async fn init_from_canvas(canvas: web_sys::HtmlCanvasElement) -> Opaque {
+    std::panic::set_hook(Box::new(console_error_panic_hook::hook));
+    console_log::init().expect("could not initialize logger");
+    log::debug!("Logger initialized");
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event()
+        .build()
+        .unwrap();
+    event_loop.set_control_flow(ControlFlow::Wait);
+
+    let view_state = {
+        ViewState::default(
+            Dimensions::new_nonzero(canvas.client_width() as u32, canvas.client_height() as u32),
+            1.0,
+            defaults::PRECISION_BITS,
+        )
+    };
+    log::info!("view state: {view_state:?}");
+    let default_colors = ColorParams {
+        depth_exp: 0.3,
+        shift: 0.0,
+        cutoff: 0.2,
+        buffer: 20,
+    };
+    let ctx = GpuContext::new(
+        wgpu::SurfaceTarget::Canvas(canvas),
+        view_state.dimensions(),
+        view_state.scale_factor(),
+        view_state.coords(),
+        30.0,
+        defaults::MAX_DEPTH,
+        default_colors,
+    )
+    .await
+    .unwrap();
+
+    Opaque { view_state, ctx }
 }
