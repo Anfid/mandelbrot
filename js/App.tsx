@@ -1,16 +1,22 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { Opaque } from "../pkg/index.js";
 
 type WasmInstance = typeof import("../pkg/index.js");
 
+type WasmState =
+  | { t: "Loading" }
+  | { t: "Ready"; instance: WasmInstance; state: Opaque };
+
 function useWasm() {
-  const [wasmInstance, setWasmInstance] = useState<
-    { t: "loading" }
-    | { t: "ready", instance: WasmInstance }
-  >({ t: "loading" });
+  const [wasmInstance, setWasmInstance] = useState<WasmState>({ t: "Loading" });
+
   const initialize = useCallback(async () => {
-    setWasmInstance({ t: "loading" })
+    setWasmInstance({ t: "Loading" });
     const wasm = await import("../pkg/index.js");
-    setWasmInstance({ t: "ready", instance: wasm });
+    const state = await wasm.init_from_canvas(
+      window.document.getElementById("mandelbrot-canvas")! as HTMLCanvasElement,
+    );
+    setWasmInstance({ t: "Ready", instance: wasm, state });
   }, []);
 
   return {
@@ -19,35 +25,21 @@ function useWasm() {
   };
 }
 
-async function App() {
-  // const { wasmEngine } = useEngines()
+function App() {
   const { initialize, wasmInstance } = useWasm();
 
   useEffect(() => {
-    async function loadWasm() {
-      await initialize();
-    }
-    loadWasm();
+    initialize();
   }, []);
 
   switch (wasmInstance.t) {
-    case "loading":
-    case "ready":
+    case "Loading":
+      return <p>Loading...</p>;
+    case "Ready":
+      wasmInstance.state.render();
+      wasmInstance.state.poll();
+      return <></>;
   }
-  if (wasmInstance.t === 'loading') {
-    return <p>Loading wasm.</p>;
-  } else if (wasmInstance.t === 'ready') {
-    // let state = await wasmInstance.instance.init_from_canvas(window.document.getElementById("mandelbrot-canvas")! as HTMLCanvasElement);
-    // state.render();
-    return (
-    	<>
-        <p>You have 1 new message in your console.</p>
-        <canvas className="mandelbrot-canvas" />
-      </>
-    );
-  }
-
-  return <div></div>;
 }
 
 export default App;

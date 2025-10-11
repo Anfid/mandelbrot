@@ -293,24 +293,26 @@ pub struct Opaque {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl Opaque {
-    pub async fn render(&mut self) {
+    pub fn render(&mut self) {
         self.ctx.render().unwrap();
         log::info!("got this: {:?}", self.view_state);
     }
+
+    pub async fn poll(&mut self) {
+        self.ctx.poll();
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(start)]
+pub async fn init() {
+    std::panic::set_hook(Box::new(console_error_panic_hook::hook));
+    console_log::init().expect("could not initialize logger");
 }
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 pub async fn init_from_canvas(canvas: web_sys::HtmlCanvasElement) -> Opaque {
-    std::panic::set_hook(Box::new(console_error_panic_hook::hook));
-    console_log::init().expect("could not initialize logger");
-    log::debug!("Logger initialized");
-
-    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event()
-        .build()
-        .unwrap();
-    event_loop.set_control_flow(ControlFlow::Wait);
-
     let view_state = {
         ViewState::default(
             Dimensions::new_nonzero(canvas.client_width() as u32, canvas.client_height() as u32),

@@ -430,6 +430,8 @@ impl<'w> GpuContext<'w> {
 
         // submit will accept anything that implements IntoIter
         self.queue.submit(Some(command_encoder.finish()));
+        self.queue
+            .on_submitted_work_done(|| self.state.fps_balancer.end_frame());
         frame.present();
 
         Ok(())
